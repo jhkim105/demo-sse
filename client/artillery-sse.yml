@@ -1,0 +1,19 @@
+config:
+  target: "http://localhost"
+  http:
+    # SSE의 특성상 기다림이 길어질 수 있으므로 timeout을 넉넉하게 잡습니다.
+    timeout: 120
+  phases:
+    # 5초 동안 총 100명의 유저(arrivalRate 20 * 5)가 접속을 시도합니다.
+    - duration: 5
+      arrivalRate: 20
+      name: "Ramp up 100 users"
+
+scenarios:
+  - name: "SSE AAPL Connection Hold"
+    flow:
+      - get:
+          url: "/api/stocks/AAPL/stream"
+          # 이 설정은 HTTP GET 요청이 성공한 이후 artillery가 곧바로 종료되지 않고,
+          # 응답이 오는 시간을 기다리게 하여 강제로 접속을 유지(Hold)하게 만듭니다.
+          # SSE를 네이티브하게 다루진 못하지만, 웹서버 동시접속 부하 측정에는 충분합니다.

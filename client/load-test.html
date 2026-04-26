@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SSE Load Balancer Test</title>
+    <style>
+        body { 
+            font-family: 'Inter', Roboto, sans-serif; 
+            background-color: #0d1117; 
+            color: #c9d1d9; 
+            padding: 40px; 
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 { color: #58a6ff; text-align: center; }
+        .config {
+            background: #161b22;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+            text-align: center;
+            border: 1px solid #30363d;
+        }
+        button {
+            background-color: #238636;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        button:hover { background-color: #2ea043; }
+        button:disabled { background-color: #4b535d; cursor: not-allowed; }
+        
+        .results-container {
+            display: flex;
+            gap: 20px;
+            width: 100%;
+            max-width: 600px;
+            justify-content: center;
+        }
+        .server-card {
+            background: #161b22;
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+            width: 200px;
+            border: 1px solid #30363d;
+        }
+        .server-name { color: #d2a8ff; font-weight: bold; font-size: 1.2em; margin-bottom: 10px;}
+        .server-count { color: #3fb950; font-size: 3em; font-weight: bold; }
+        
+        #progress { margin-top: 15px; color: #8b949e; }
+    </style>
+</head>
+<body>
+    <h1>다중 클라이언트 접속 분배 테스트</h1>
+    
+    <div class="config">
+        <p>버튼을 누르면 지정된 수의 클라이언트가 동시에(약간의 간격을 두고) SSE 연결을 시도합니다.<br>각 연결이 최초로 받은 데이터를 통해 어떤 서버에 배정되었는지 집계합니다.</p>
+        <button id="startBtn" onclick="startTest(100)">100개 클라이언트 접속 시뮬레이션</button>
+        <div id="progress">대기 중...</div>
+    </div>
+
+    <div class="results-container" id="results">
+        <!-- 결과 카드가 동적으로 생성됩니다 -->
+    </div>
+
+    <script>
+        let counts = {};
+        let completed = 0;
+        let total = 0;
+
+        function startTest(clientCount) {
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('results').innerHTML = '';
+            counts = {};
+            completed = 0;
+            total = clientCount;
+            document.getElementById('progress').textContent = `테스트 진행 중: 0 / ${total}`;
+
+            for (let i = 0; i < clientCount; i++) {
+                // 짧은 간격을 두어 동시에 커넥션이 폭주하도록 설정
+                setTimeout(() => {
+                    const es = new EventSource('http://localhost/api/stocks/AAPL/stream');
+                    
+                    es.onmessage = function(event) {
+                        const data = JSON.parse(event.data);
+                        const server = data.serverId;
+                        
+                        if (!counts[server]) {
+                            counts[server] = 0;
+                            createCard(server);
+                        }
+                        
+                        counts[server]++;
+                        document.getElementById(`count-${server}`).textContent = counts[server];
+                        
+                        completed++;
+                        document.getElementById('progress').textContent = `테스트 진행 중: ${completed} / ${total} 완료`;
+                        
+                        // 집계 완료 후 즉시 커넥션 종료 (포트/리소스 고갈 방지)
+                        es.close();
+
+                        if (completed === total) {
+                            document.getElementById('progress').textContent = "테스트 완료! 분배 현황을 확인하세요.";
+                            document.getElementById('startBtn').disabled = false;
+                        }
+                    };
+
+                    es.onerror = function() {
+                        es.close();
+                        completed++;
+                        if (completed === total) {
+                            document.getElementById('startBtn').disabled = false;
+                        }
+                    }
+                }, i * 10); // 10ms 간격으로 100개 발송
+            }
+        }
+
+        function createCard(serverName) {
+            const container = document.getElementById('results');
+            const card = document.createElement('div');
+            card.className = 'server-card';
+            
+            const shortName = serverName.substring(0, 12); // 컨테이너 ID 앞부분만 자르기
+            
+            card.innerHTML = `
+                <div class="server-name">🖥️ ${shortName}</div>
+                <div class="server-count" id="count-${serverName}">0</div>
+                <div style="color:#8b949e; font-size: 0.9em; margin-top:5px;">연결됨</div>
+            `;
+            container.appendChild(card);
+        }
+    </script>
+</body>
+</html>

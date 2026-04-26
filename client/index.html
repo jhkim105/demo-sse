@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-time Stock Executions (SSE)</title>
+    <style>
+        body { 
+            font-family: 'Inter', Roboto, sans-serif; 
+            background-color: #0d1117; 
+            color: #c9d1d9; 
+            padding: 30px; 
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 600px;
+        }
+        h1 { color: #58a6ff; text-align: center; }
+        #status { 
+            font-weight: bold; 
+            margin-bottom: 20px; 
+            padding: 10px; 
+            border-radius: 6px; 
+            text-align: center;
+        }
+        .connected { background-color: rgba(46, 160, 67, 0.15); color: #3fb950; border: 1px solid rgba(46, 160, 67, 0.4); }
+        .disconnected { background-color: rgba(248, 81, 73, 0.1); color: #f85149; border: 1px solid rgba(248, 81, 73, 0.4); }
+        .execution-list { 
+            display: flex; 
+            flex-direction: column; 
+            gap: 12px; 
+        }
+        .execution-item { 
+            background: #161b22; 
+            padding: 16px; 
+            border-radius: 8px; 
+            border-left: 4px solid #3fb950; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            animation: fadeIn 0.3s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .symbol { font-weight: bold; font-size: 1.3em; width: 80px; color: #ffffff; }
+        .price { color: #f2cc60; font-size: 1.2em; font-weight: 600; width: 100px; text-align: right;}
+        .volume { color: #8b949e; font-size: 0.9em; width: 80px; text-align: right;}
+        .time { color: #8b949e; font-size: 0.85em; width: 100px; text-align: right;}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>SSE Stock Trade Stream</h1>
+        <div id="status" class="disconnected">Status: DISCONNECTED</div>
+        <div class="execution-list" id="executions">
+            <!-- Events will be appended here -->
+        </div>
+    </div>
+
+    <script>
+        const statusEl = document.getElementById('status');
+        const executionsEl = document.getElementById('executions');
+
+        // Connect to SSE Endpoint (특정 종목 AAPL 지정)
+        const eventSource = new EventSource('http://localhost/api/stocks/AAPL/stream');
+
+        eventSource.onopen = function() {
+            statusEl.textContent = 'Status: CONNECTED (Streaming...)';
+            statusEl.className = 'connected';
+        };
+
+        eventSource.onmessage = function(event) {
+            const data = JSON.parse(event.data);
+            
+            const item = document.createElement('div');
+            item.className = 'execution-item';
+            
+            const timeStr = new Date(data.timestamp).toLocaleTimeString();
+            
+            item.innerHTML = `
+                <span class="time" style="color: #d2a8ff; font-weight: bold; width: 80px; text-align: left;">🏷️ ${data.serverId}</span>
+                <span class="symbol">${data.symbol}</span>
+                <span class="price">$${data.price.toFixed(2)}</span>
+                <span class="volume">Vol: ${data.volume}</span>
+                <span class="time">${timeStr}</span>
+            `;
+            
+            executionsEl.prepend(item);
+
+            // Keep only latest 15 to avoid DOM bloating
+            if (executionsEl.children.length > 15) {
+                executionsEl.removeChild(executionsEl.lastChild);
+            }
+        };
+
+        eventSource.onerror = function() {
+            statusEl.textContent = 'Status: ERROR / DISCONNECTED. Reconnecting...';
+            statusEl.className = 'disconnected';
+        };
+    </script>
+</body>
+</html>
