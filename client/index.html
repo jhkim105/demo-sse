@@ -1,109 +1,415 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Real-time Stock Executions (SSE)</title>
+    <title>SSE Load Balancing Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
     <style>
-        body { 
-            font-family: 'Inter', Roboto, sans-serif; 
-            background-color: #0d1117; 
-            color: #c9d1d9; 
-            padding: 30px; 
-            margin: 0;
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0a0e1a;
+            color: #c9d1d9;
+            min-height: 100vh;
+            padding: 24px;
+        }
+        h1 {
+            text-align: center;
+            font-size: 1.8em;
+            font-weight: 700;
+            background: linear-gradient(135deg, #58a6ff, #a371f7);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 28px;
+            letter-spacing: -0.5px;
+        }
+
+        /* ── 서버 접속자 패널 ── */
+        .section-title {
+            font-size: 0.75em;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: #8b949e;
+            margin-bottom: 12px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 28px;
+        }
+        .server-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 12px;
+            padding: 20px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+            transition: border-color 0.3s;
+        }
+        .server-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3px;
+        }
+        .server-card.app1::before { background: linear-gradient(90deg, #58a6ff, #1f6feb); }
+        .server-card.app2::before { background: linear-gradient(90deg, #a371f7, #6e40c9); }
+        .server-card:hover { border-color: #58a6ff44; }
+        .server-label {
+            font-size: 0.8em;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #8b949e;
+            margin-bottom: 8px;
+        }
+        .server-card.app1 .server-label { color: #58a6ff; }
+        .server-card.app2 .server-label { color: #a371f7; }
+        .connection-count {
+            font-size: 3.5em;
+            font-weight: 700;
+            line-height: 1;
+            margin-bottom: 4px;
+            transition: transform 0.2s;
+        }
+        .server-card.app1 .connection-count { color: #58a6ff; }
+        .server-card.app2 .connection-count { color: #a371f7; }
+        .connection-count.bump {
+            transform: scale(1.15);
+        }
+        .connection-label { font-size: 0.75em; color: #8b949e; }
+        .server-id-text { font-size: 0.7em; color: #6e7681; margin-top: 6px; font-family: monospace; }
+
+        /* 균등 분배 지표 */
+        .balance-bar-wrap {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 12px;
+            padding: 16px 20px;
+            margin-bottom: 28px;
+        }
+        .balance-bar-track {
+            height: 10px;
+            background: #0d1117;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+            display: flex;
+        }
+        .balance-bar-fill1 {
+            background: linear-gradient(90deg, #58a6ff, #1f6feb);
+            height: 100%;
+            transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
+        }
+        .balance-bar-fill2 {
+            background: linear-gradient(90deg, #a371f7, #6e40c9);
+            height: 100%;
+            flex: 1;
+            transition: width 0.6s;
+        }
+        .balance-labels {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.75em;
+            color: #8b949e;
+        }
+        .balance-status {
+            font-size: 0.8em;
+            color: #3fb950;
+            font-weight: 600;
+        }
+        .balance-status.warn { color: #f2cc60; }
+        .balance-status.bad { color: #f85149; }
+
+        /* 자동 갱신 상태 */
+        .refresh-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 28px;
+        }
+        .dot {
+            width: 8px; height: 8px;
+            background: #3fb950;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        .refresh-text { font-size: 0.8em; color: #8b949e; }
+        .last-updated { font-size: 0.75em; color: #6e7681; margin-left: auto; }
+
+        /* SSE 스트림 뷰어 */
+        .stream-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+        .symbol-tabs {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .symbol-btn {
+            padding: 6px 14px;
+            border-radius: 20px;
+            border: 1px solid #30363d;
+            background: transparent;
+            color: #8b949e;
+            font-size: 0.78em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: 'Inter', sans-serif;
+        }
+        .symbol-btn:hover { border-color: #58a6ff; color: #58a6ff; }
+        .symbol-btn.active {
+            background: #58a6ff22;
+            border-color: #58a6ff;
+            color: #58a6ff;
+        }
+        .sse-status {
+            font-size: 0.75em;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 20px;
+        }
+        .sse-status.connected { background: #3fb95022; color: #3fb950; border: 1px solid #3fb95044; }
+        .sse-status.disconnected { background: #f8514922; color: #f85149; border: 1px solid #f8514944; }
+
+        .execution-list {
             display: flex;
             flex-direction: column;
+            gap: 8px;
+            max-height: 340px;
+            overflow-y: auto;
+        }
+        .execution-list::-webkit-scrollbar { width: 4px; }
+        .execution-list::-webkit-scrollbar-track { background: transparent; }
+        .execution-list::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
+        .execution-item {
+            background: #0d1117;
+            border: 1px solid #21262d;
+            border-radius: 8px;
+            padding: 10px 14px;
+            display: grid;
+            grid-template-columns: 90px 70px 1fr auto auto;
             align-items: center;
+            gap: 8px;
+            animation: slideIn 0.25s ease-out;
         }
-        .container {
-            width: 100%;
-            max-width: 600px;
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(-6px); }
+            to   { opacity: 1; transform: translateY(0); }
         }
-        h1 { color: #58a6ff; text-align: center; }
-        #status { 
-            font-weight: bold; 
-            margin-bottom: 20px; 
-            padding: 10px; 
-            border-radius: 6px; 
-            text-align: center;
-        }
-        .connected { background-color: rgba(46, 160, 67, 0.15); color: #3fb950; border: 1px solid rgba(46, 160, 67, 0.4); }
-        .disconnected { background-color: rgba(248, 81, 73, 0.1); color: #f85149; border: 1px solid rgba(248, 81, 73, 0.4); }
-        .execution-list { 
-            display: flex; 
-            flex-direction: column; 
-            gap: 12px; 
-        }
-        .execution-item { 
-            background: #161b22; 
-            padding: 16px; 
-            border-radius: 8px; 
-            border-left: 4px solid #3fb950; 
-            display: flex; 
-            justify-content: space-between; 
-            align-items: center; 
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            animation: fadeIn 0.3s ease-out;
-        }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(-10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .symbol { font-weight: bold; font-size: 1.3em; width: 80px; color: #ffffff; }
-        .price { color: #f2cc60; font-size: 1.2em; font-weight: 600; width: 100px; text-align: right;}
-        .volume { color: #8b949e; font-size: 0.9em; width: 80px; text-align: right;}
-        .time { color: #8b949e; font-size: 0.85em; width: 100px; text-align: right;}
+        .ex-server { font-size: 0.72em; font-family: monospace; color: #a371f7; }
+        .ex-symbol { font-weight: 700; color: #fff; font-size: 0.95em; }
+        .ex-price { color: #f2cc60; font-weight: 600; font-size: 0.9em; }
+        .ex-volume { color: #8b949e; font-size: 0.8em; text-align: right; }
+        .ex-time { color: #6e7681; font-size: 0.75em; text-align: right; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <h1>SSE Stock Trade Stream</h1>
-        <div id="status" class="disconnected">Status: DISCONNECTED</div>
-        <div class="execution-list" id="executions">
-            <!-- Events will be appended here -->
+    <h1>⚡ SSE Load Balancing Dashboard</h1>
+
+    <!-- 접속자 수 모니터링 -->
+    <div class="section-title">🖥️ 서버별 실시간 접속자 수</div>
+    <div class="stats-grid">
+        <div class="server-card app1">
+            <div class="server-label">App Server 1</div>
+            <div class="connection-count" id="count-app1">—</div>
+            <div class="connection-label">active connections</div>
+            <div class="server-id-text" id="sid-app1">-</div>
+        </div>
+        <div class="server-card app2">
+            <div class="server-label">App Server 2</div>
+            <div class="connection-count" id="count-app2">—</div>
+            <div class="connection-label">active connections</div>
+            <div class="server-id-text" id="sid-app2">-</div>
         </div>
     </div>
 
+    <!-- 균등 분배 바 -->
+    <div class="balance-bar-wrap">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span class="section-title" style="margin:0">📊 분배 균형</span>
+            <span class="balance-status" id="balance-status">대기중...</span>
+        </div>
+        <div class="balance-bar-track">
+            <div class="balance-bar-fill1" id="bar1" style="width:50%"></div>
+            <div class="balance-bar-fill2" id="bar2"></div>
+        </div>
+        <div class="balance-labels">
+            <span id="pct1">App1: -</span>
+            <span id="total-label">Total: 0</span>
+            <span id="pct2">App2: -</span>
+        </div>
+    </div>
+
+    <!-- 갱신 상태 -->
+    <div class="refresh-row">
+        <div class="dot"></div>
+        <span class="refresh-text">2초 주기로 자동 갱신</span>
+        <span class="last-updated" id="last-updated">-</span>
+    </div>
+
+    <!-- SSE 스트림 뷰어 -->
+    <div class="stream-header">
+        <div class="section-title" style="margin:0">📡 실시간 체결 스트림</div>
+        <div style="display:flex;align-items:center;gap:10px;">
+            <div class="symbol-tabs" id="symbolTabs"></div>
+            <span class="sse-status disconnected" id="sseStatus">DISCONNECTED</span>
+        </div>
+    </div>
+    <div class="execution-list" id="executions"></div>
+
     <script>
-        const statusEl = document.getElementById('status');
-        const executionsEl = document.getElementById('executions');
+        const SYMBOLS = ['AAPL', 'GOOGL', 'MSFT', 'TSLA', 'AMZN'];
+        let currentSymbol = 'AAPL';
+        let eventSource = null;
 
-        // Connect to SSE Endpoint (특정 종목 AAPL 지정)
-        const eventSource = new EventSource('http://localhost/api/stocks/AAPL/stream');
+        // ── 종목 탭 생성 ──
+        const tabsEl = document.getElementById('symbolTabs');
+        SYMBOLS.forEach(sym => {
+            const btn = document.createElement('button');
+            btn.className = 'symbol-btn' + (sym === currentSymbol ? ' active' : '');
+            btn.textContent = sym;
+            btn.onclick = () => switchSymbol(sym);
+            btn.id = 'tab-' + sym;
+            tabsEl.appendChild(btn);
+        });
 
-        eventSource.onopen = function() {
-            statusEl.textContent = 'Status: CONNECTED (Streaming...)';
-            statusEl.className = 'connected';
-        };
+        function switchSymbol(sym) {
+            currentSymbol = sym;
+            document.querySelectorAll('.symbol-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('tab-' + sym).classList.add('active');
+            document.getElementById('executions').innerHTML = '';
+            connectSSE();
+        }
 
-        eventSource.onmessage = function(event) {
-            const data = JSON.parse(event.data);
-            
-            const item = document.createElement('div');
-            item.className = 'execution-item';
-            
-            const timeStr = new Date(data.timestamp).toLocaleTimeString();
-            
-            item.innerHTML = `
-                <span class="time" style="color: #d2a8ff; font-weight: bold; width: 80px; text-align: left;">🏷️ ${data.serverId}</span>
-                <span class="symbol">${data.symbol}</span>
-                <span class="price">$${data.price.toFixed(2)}</span>
-                <span class="volume">Vol: ${data.volume}</span>
-                <span class="time">${timeStr}</span>
-            `;
-            
-            executionsEl.prepend(item);
+        // ── SSE 연결 (자동 재연결 포함) ──
+        let sseReconnectTimer = null;
 
-            // Keep only latest 15 to avoid DOM bloating
-            if (executionsEl.children.length > 15) {
-                executionsEl.removeChild(executionsEl.lastChild);
+        function connectSSE() {
+            if (eventSource) eventSource.close();
+            if (sseReconnectTimer) { clearTimeout(sseReconnectTimer); sseReconnectTimer = null; }
+
+            const statusEl = document.getElementById('sseStatus');
+            statusEl.textContent = 'CONNECTING...';
+            statusEl.className = 'sse-status disconnected';
+
+            eventSource = new EventSource('/api/stocks/' + currentSymbol + '/stream');
+
+            eventSource.onopen = () => {
+                statusEl.textContent = 'CONNECTED';
+                statusEl.className = 'sse-status connected';
+            };
+            eventSource.onmessage = (e) => {
+                const d = JSON.parse(e.data);
+                const list = document.getElementById('executions');
+                const item = document.createElement('div');
+                item.className = 'execution-item';
+                item.innerHTML = `
+                    <span class="ex-server">🏷 ${(d.serverId || 'unknown').substring(0, 12)}</span>
+                    <span class="ex-symbol">${d.symbol}</span>
+                    <span class="ex-price">$${Number(d.price).toFixed(2)}</span>
+                    <span class="ex-volume">Vol ${d.volume}</span>
+                    <span class="ex-time">${new Date(d.timestamp).toLocaleTimeString()}</span>
+                `;
+                list.prepend(item);
+                if (list.children.length > 20) list.removeChild(list.lastChild);
+            };
+            eventSource.onerror = () => {
+                statusEl.textContent = 'RECONNECTING...';
+                statusEl.className = 'sse-status disconnected';
+                eventSource.close();
+                // 3초 후 자동 재연결
+                sseReconnectTimer = setTimeout(() => connectSSE(), 3000);
+            };
+        }
+
+        // ── Stats 폴링 (에러 복구 강화) ──
+        async function fetchSingleStat(url) {
+            try {
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 3000);
+                const r = await fetch(url, { signal: controller.signal });
+                clearTimeout(timeout);
+                if (!r.ok) return null;
+                return await r.json();
+            } catch (e) {
+                return null;
             }
-        };
+        }
 
-        eventSource.onerror = function() {
-            statusEl.textContent = 'Status: ERROR / DISCONNECTED. Reconnecting...';
-            statusEl.className = 'disconnected';
-        };
+        async function fetchStats() {
+            const [d1, d2] = await Promise.all([
+                fetchSingleStat('/internal/app1/api/stats/connections'),
+                fetchSingleStat('/internal/app2/api/stats/connections')
+            ]);
+
+            updateCard('app1', d1);
+            updateCard('app2', d2);
+            updateBalance(d1, d2);
+
+            document.getElementById('last-updated').textContent =
+                '마지막 갱신: ' + new Date().toLocaleTimeString();
+        }
+
+        function updateCard(id, data) {
+            const el = document.getElementById('count-' + id);
+            const sidEl = document.getElementById('sid-' + id);
+            if (!data) { el.textContent = 'ERR'; return; }
+            const prev = el.textContent;
+            el.textContent = data.activeConnections;
+            if (prev !== String(data.activeConnections)) {
+                el.classList.add('bump');
+                setTimeout(() => el.classList.remove('bump'), 200);
+            }
+            sidEl.textContent = data.serverId ? data.serverId.substring(0, 12) : '';
+        }
+
+        function updateBalance(d1, d2) {
+            const c1 = d1 ? d1.activeConnections : 0;
+            const c2 = d2 ? d2.activeConnections : 0;
+            const total = c1 + c2;
+            const pct1 = total > 0 ? Math.round(c1 / total * 100) : 50;
+            const pct2 = 100 - pct1;
+
+            document.getElementById('bar1').style.width = pct1 + '%';
+            document.getElementById('pct1').textContent = `App1: ${pct1}%`;
+            document.getElementById('pct2').textContent = `App2: ${pct2}%`;
+            document.getElementById('total-label').textContent = `Total: ${total}`;
+
+            const diff = Math.abs(pct1 - pct2);
+            const statusEl = document.getElementById('balance-status');
+            if (total === 0) {
+                statusEl.textContent = '대기중...';
+                statusEl.className = 'balance-status';
+            } else if (diff <= 10) {
+                statusEl.textContent = `✅ 균등 분배 (차이 ${diff}%)`;
+                statusEl.className = 'balance-status';
+            } else if (diff <= 25) {
+                statusEl.textContent = `⚠️ 약간 편중 (차이 ${diff}%)`;
+                statusEl.className = 'balance-status warn';
+            } else {
+                statusEl.textContent = `❌ 편중 심함 (차이 ${diff}%)`;
+                statusEl.className = 'balance-status bad';
+            }
+        }
+
+        // 초기화
+        connectSSE();
+        fetchStats();
+        setInterval(fetchStats, 2000);
     </script>
 </body>
 </html>

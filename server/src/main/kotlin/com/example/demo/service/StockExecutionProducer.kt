@@ -8,6 +8,7 @@ import reactor.core.publisher.Flux
 import reactor.core.publisher.Sinks
 import java.math.BigDecimal
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import jakarta.annotation.PostConstruct
 import kotlin.random.Random
 
@@ -17,6 +18,9 @@ class StockExecutionProducer {
 
     // 여러 클라이언트에게 브로드캐스팅하기 위한 Sinks 설정 (autoCancel 방지)
     private val sink = Sinks.many().multicast().onBackpressureBuffer<StockExecution>(256, false)
+
+    // 실제 클라이언트 접속 수 추적
+    private val activeConnections = AtomicInteger(0)
 
     private val symbols = listOf("AAPL", "GOOGL", "MSFT", "TSLA", "AMZN")
 
@@ -54,13 +58,26 @@ class StockExecutionProducer {
     fun getExecutionsStream(targetSymbol: String): Flux<StockExecution> {
         return sink.asFlux()
             .filter { it.symbol == targetSymbol } // 요청한 종목 식별 기호만 전송!
-            .doOnSubscribe { logger.info("✅ 신규 클라이언트 접속됨! [종목: $targetSymbol] (현재 총 연결: ${sink.currentSubscriberCount() + 1})") }
-            .doFinally { signalType -> logger.info("❌ 클라이언트 접속 해제됨! [종목: $targetSymbol] (사유: {})", signalType) }
+            .doOnSubscribe {
+                val count = activeConnections.incrementAndGet()
+                logger.info("✅ 신규 클라이언트 접속됨! [종목: $targetSymbol] (현재 총 연결: $count)")
+            }
+            .doFinally { signalType ->
+                val count = activeConnections.decrementAndGet()
+                logger.info("❌ 클라이언트 접속 해제됨! [종목: $targetSymbol] (현재 총 연결: $count, 사유: {})", signalType)
+            }
+    }
+
+    // 현재 활성 연결 수 반환 (StatsController 에서 호출)
+    fun getActiveConnectionCount(): Int {
+        val count = activeConnections.get()
+        logger.info("📡 getActiveConnectionCount() 호출됨 - 현재 활성 연결 수: $count")
+        return count
     }
 
     // 매 5초마다 현재 구독중인 커넥션 수 로깅
     @Scheduled(fixedRate = 5000)
     fun logSubscriberCount() {
-        logger.info("📊 [Heartbeat] 현재 접속 중인 클라이언트 수: ${sink.currentSubscriberCount()}")
+        logger.info("📊 [Heartbeat] 현재 접속 중인 클라이언트 수: ${activeConnections.get()}")
     }
 }
